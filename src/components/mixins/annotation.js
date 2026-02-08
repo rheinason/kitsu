@@ -120,7 +120,7 @@ export const annotationMixin = {
       return list.find(a => {
         const timeMatch = a.time < time + 0.0001 && a.time > time - 0.0001
         if (frame !== null) {
-          return timeMatch && a.frame === frame
+          return timeMatch && Number(a.frame) === Number(frame)
         }
         return timeMatch
       })
@@ -326,7 +326,7 @@ export const annotationMixin = {
       this.markLastAnnotationTime()
       const currentTime = this.getCurrentTime()
       const currentFrame = this.getCurrentFrame() // this is different, depending if it is called in PreviewPlayer or player.js
-      // Pass frame to findAnnotation to ensure PDFs (where time=0) get separate entries per page
+      // Pass frame to findAnnotation to ensure PDFs get separate entries per page
       const additions = this.findAnnotation(
         this.additions,
         currentTime,
@@ -539,7 +539,9 @@ export const annotationMixin = {
         annotation.frame = currentFrame
         if (annotation.drawing && annotation.drawing.objects.length < 1) {
           const index = this.annotations.findIndex(
-            a => a.time === currentTime && a.frame === currentFrame
+            a =>
+              Number(a.time) === Number(currentTime) &&
+              Number(a.frame) === Number(currentFrame)
           )
           if (index !== -1) {
             this.annotations.splice(index, 1)
@@ -616,7 +618,8 @@ export const annotationMixin = {
       let scaleMultiplierY = 1
       if (annotation?.width) {
         scaleMultiplierX = canvas.width / annotation.width
-        scaleMultiplierY = canvas.width / annotation.width
+        scaleMultiplierY =
+          canvas.height / (annotation.height || annotation.width)
       }
       if (annotation?.height) {
         scaleMultiplierY = canvas.height / annotation.height
@@ -626,7 +629,7 @@ export const annotationMixin = {
 
       if (canvasWidth) {
         scaleMultiplierX = canvas.width / canvasWidth
-        scaleMultiplierY = canvas.width / canvasWidth
+        scaleMultiplierY = canvas.height / (canvasHeight || canvasWidth)
       }
       if (canvasHeight) {
         scaleMultiplierY = canvas.height / canvasHeight

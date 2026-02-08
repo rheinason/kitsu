@@ -802,7 +802,7 @@ export default {
     this.configureEvents()
     this.setupFabricCanvas()
     this.reloadAnnotations()
-    if (this.isPicture || this.isPdf) this.loadAnnotation()
+    if (this.isPicture) this.loadAnnotation()
     this.resetPreviewFileMap()
     this.initPreferences()
     if (this.isSound || this.is3DModel || this.isFile) {
@@ -1833,7 +1833,7 @@ export default {
         }
         annotation = this.getAnnotation(currentTime)
         if (!annotation) {
-          if (!this.isMovie) {
+          if (!this.isMovie && !this.isPdf) {
             console.warn('Annotations are malformed or empty.')
           }
           if (this.isComparing && !this.isComparisonOverlay) {
@@ -1865,6 +1865,8 @@ export default {
         annotation = annotations.find(annotation => annotation.time === time)
       } else if (this.isPicture) {
         annotation = annotations.find(annotation => annotation.time === 0)
+      } else if (this.isPdf) {
+        annotation = annotations.find(a => Number(a.time) === this.currentPage)
       }
       if (annotation) {
         this.loadSingleAnnotationComparison(annotation)
@@ -2337,8 +2339,9 @@ export default {
       } else if (this.isPdf) {
         this.pause()
         this.isDrawing = false
-        // Don't reset currentPage here - managed by onPdfLoaded and page navigation
-        // This matches how videos don't reset currentFrame in the watcher
+        // Reset to page 1 when switching PDFs to avoid stale page references
+        this.currentPage = 1
+        this.totalPages = 1
         this.refreshCanvas()
         setTimeout(() => {
           this.previewViewer?.resize()

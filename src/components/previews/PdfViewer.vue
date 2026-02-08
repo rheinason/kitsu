@@ -80,7 +80,8 @@ export default {
       currentZoom: 1,
       baseScale: 1, // Scale to fit container
       renderScale: 1, // Actual render scale (baseScale * zoom factor for quality)
-      renderDebounceTimer: null
+      renderDebounceTimer: null,
+      renderTask: null
     }
   },
 
@@ -220,13 +221,23 @@ export default {
           viewport: renderViewport
         }
 
-        await page.render(renderContext).promise
+        if (this.renderTask) {
+          try {
+            this.renderTask.cancel()
+          } catch (error) {
+            // Ignore render cancellation errors
+          }
+        }
+        this.renderTask = markRaw(page.render(renderContext))
+        await this.renderTask.promise
 
         this.$nextTick(() => {
           this.emitSizeChanged()
         })
       } catch (error) {
-        console.error('[PdfViewer] Error rendering PDF page:', error)
+        if (error?.name !== 'RenderingCancelledException') {
+          console.error('[PdfViewer] Error rendering PDF page:', error)
+        }
       }
     },
 
@@ -274,7 +285,12 @@ export default {
       this.$emit('page-changing', pageNumber)
 
       this.currentPage = pageNumber
-      this.resetPanZoom()
+      // Reset panzoom transform without re-rendering (renderPage below handles it)
+      if (this.panzoomInstance) {
+        this.panzoomInstance.moveTo(0, 0)
+        this.panzoomInstance.zoomAbs(0, 0, 1)
+        this.currentZoom = 1
+      }
       await this.renderPage(pageNumber)
       this.$emit('page-changed', pageNumber)
       return pageNumber
@@ -407,18 +423,15 @@ export default {
   },
 
   watch: {
-    preview: {
-      handler(newPreview) {
-        if (newPreview?.id && newPreview.id !== this.lastPreviewId) {
-          this.lastPreviewId = newPreview.id
-          if (this.pdfDoc) {
-            this.pdfDoc.destroy()
-            this.pdfDoc = null
-          }
-          this.loadPdf()
+    'preview.id'(newId) {
+      if (newId && newId !== this.lastPreviewId) {
+        this.lastPreviewId = newId
+        if (this.pdfDoc) {
+          this.pdfDoc.destroy()
+          this.pdfDoc = null
         }
-      },
-      deep: true
+        this.loadPdf()
+      }
     },
 
     fullScreen(newVal, oldVal) {
