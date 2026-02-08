@@ -116,8 +116,14 @@ export const annotationMixin = {
   },
 
   methods: {
-    findAnnotation(list, time) {
-      return list.find(a => a.time < time + 0.0001 && a.time > time - 0.0001)
+    findAnnotation(list, time, frame = null) {
+      return list.find(a => {
+        const timeMatch = a.time < time + 0.0001 && a.time > time - 0.0001
+        if (frame !== null) {
+          return timeMatch && a.frame === frame
+        }
+        return timeMatch
+      })
     },
 
     // Objects
@@ -320,7 +326,12 @@ export const annotationMixin = {
       this.markLastAnnotationTime()
       const currentTime = this.getCurrentTime()
       const currentFrame = this.getCurrentFrame() // this is different, depending if it is called in PreviewPlayer or player.js
-      const additions = this.findAnnotation(this.additions, currentTime)
+      // Pass frame to findAnnotation to ensure PDFs (where time=0) get separate entries per page
+      const additions = this.findAnnotation(
+        this.additions,
+        currentTime,
+        currentFrame
+      )
       if (additions) {
         additions.drawing.objects.push(obj.serialize())
       } else {
@@ -345,7 +356,12 @@ export const annotationMixin = {
      */
     removeFromAdditions(obj) {
       const currentTime = this.getCurrentTime()
-      const additions = this.findAnnotation(this.additions, currentTime)
+      const currentFrame = this.getCurrentFrame()
+      const additions = this.findAnnotation(
+        this.additions,
+        currentTime,
+        currentFrame
+      )
       if (additions) {
         additions.drawing.objects = additions.drawing.objects.filter(
           o => o.id !== obj.id
@@ -360,7 +376,11 @@ export const annotationMixin = {
       this.markLastAnnotationTime()
       const currentTime = this.getCurrentTime()
       const currentFrame = this.getCurrentFrame()
-      const deletion = this.findAnnotation(this.deletions, currentTime)
+      const deletion = this.findAnnotation(
+        this.deletions,
+        currentTime,
+        currentFrame
+      )
       if (deletion) {
         deletion.objects.push(obj.id)
       } else {
@@ -388,7 +408,12 @@ export const annotationMixin = {
      */
     removeFromDeletions(obj) {
       const currentTime = this.getCurrentTime()
-      const deletions = this.findAnnotation(this.deletions, currentTime)
+      const currentFrame = this.getCurrentFrame()
+      const deletions = this.findAnnotation(
+        this.deletions,
+        currentTime,
+        currentFrame
+      )
       if (deletions) {
         deletions.objects = deletions.objects.filter(oId => oId !== obj.id)
       }
@@ -409,7 +434,11 @@ export const annotationMixin = {
       this.markLastAnnotationTime()
       const currentTime = this.getCurrentTime()
       const currentFrame = this.getCurrentFrame()
-      const updates = this.findAnnotation(this.updates, currentTime)
+      const updates = this.findAnnotation(
+        this.updates,
+        currentTime,
+        currentFrame
+      )
       if (updates) {
         updates.drawing.objects = updates.drawing.objects.filter(
           o => o.id !== obj.id
@@ -507,11 +536,14 @@ export const annotationMixin = {
           })
         }
         annotation.time = currentTime
+        annotation.frame = currentFrame
         if (annotation.drawing && annotation.drawing.objects.length < 1) {
           const index = this.annotations.findIndex(
-            annotation => annotation.time === currentTime
+            a => a.time === currentTime && a.frame === currentFrame
           )
-          this.annotations.splice(index, 1)
+          if (index !== -1) {
+            this.annotations.splice(index, 1)
+          }
         }
       } else {
         if (!this.annotations || !this.annotations.push) this.annotations = []
@@ -1316,10 +1348,24 @@ export const annotationMixin = {
     clearCanvas() {
       this.endAnnotationSaving()
       if (this.fabricCanvas) {
+        // Clear fabric objects
         this.fabricCanvas.clear()
+        // Fabric.js uses multiple canvas layers - clear both
+        const lowerCanvas = this.fabricCanvas.lowerCanvasEl
+        const upperCanvas = this.fabricCanvas.upperCanvasEl
+        if (lowerCanvas) {
+          const ctx = lowerCanvas.getContext('2d')
+          if (ctx) ctx.clearRect(0, 0, lowerCanvas.width, lowerCanvas.height)
+        }
+        if (upperCanvas) {
+          const ctx = upperCanvas.getContext('2d')
+          if (ctx) ctx.clearRect(0, 0, upperCanvas.width, upperCanvas.height)
+        }
+        this.fabricCanvas.renderAll()
       }
       if (this.fabricCanvasComparison) {
         this.fabricCanvasComparison.clear()
+        this.fabricCanvasComparison.renderAll()
       }
     },
 

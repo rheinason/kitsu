@@ -61,6 +61,9 @@
               @duration-changed="changeMaxDuration"
               @frame-update="setVideoFrameContext"
               @model-loaded="onModelLoaded"
+              @page-changing="onPageChanging"
+              @page-changed="onPageChanged"
+              @pdf-loaded="onPdfLoaded"
               @play-ended="pause"
               @size-changed="fixCanvasSize"
               @video-end="onVideoEnd"
@@ -129,6 +132,21 @@
         @end-scrub="$refs['button-bar'].classList.remove('unselectable')"
         @progress-changed="onProgressChanged"
         v-show="isMovie"
+      />
+
+      <pdf-progress
+        ref="pdf-progress"
+        class="pdf-progress pull-bottom"
+        :annotations="annotations"
+        :comparison-annotations="comparisonAnnotations"
+        :current-page="currentPage"
+        :total-pages="totalPages"
+        :is-full-screen="fullScreen"
+        :preview-id="isPdf && currentPreview ? currentPreview.id : ''"
+        @start-scrub="$refs['button-bar'].classList.add('unselectable')"
+        @end-scrub="$refs['button-bar'].classList.remove('unselectable')"
+        @page-changed="onPdfPageSelected"
+        v-show="isPdf"
       />
 
       <div class="buttons flexrow pull-bottom" ref="buttons">
@@ -281,7 +299,7 @@
         <div class="separator" v-if="fullScreen"></div>
 
         <div class="flexrow">
-          <div class="flexrow" v-if="isMovie || isPicture">
+          <div class="flexrow" v-if="isMovie || isPicture || isPdf">
             <button-simple
               class="flexrow-item"
               icon="undo"
@@ -362,7 +380,9 @@
               :active="isAnnotationsDisplayed"
               @click="onAnnotationDisplayedClicked"
               v-if="
-                (isPicture || isMovie) && (!light || fullScreen) && !isConcept
+                (isPicture || isMovie || isPdf) &&
+                (!light || fullScreen) &&
+                !isConcept
               "
             />
 
@@ -459,7 +479,16 @@
             @previous-clicked="onPreviousClicked"
             @remove-preview-clicked="onRemovePreviewClicked"
             @current-index-clicked="toggleIsOrdering"
-            v-if="currentPreview && !isConcept"
+            v-if="currentPreview && !isConcept && !isPdf"
+          />
+
+          <pdf-page-nav
+            class="pdf-page-nav-toolbar"
+            :current-page="currentPage"
+            :total-pages="totalPages"
+            @previous="onPreviousPdfPage"
+            @next="onNextPdfPage"
+            v-if="isPdf"
           />
 
           <div
@@ -590,11 +619,13 @@ import BrowsingBar from '@/components/previews/BrowsingBar.vue'
 import ColorPicker from '@/components/widgets/ColorPicker.vue'
 import Combobox from '@/components/widgets/Combobox.vue'
 import ComboboxStyled from '@/components/widgets/ComboboxStyled.vue'
+import PdfPageNav from '@/components/previews/PdfPageNav.vue'
 import PencilPicker from '@/components/widgets/PencilPicker.vue'
 import PreviewViewer from '@/components/previews/PreviewViewer.vue'
 import RevisionPreview from '@/components/previews/RevisionPreview.vue'
 import SpeedButton from '@/components/widgets/SpeedButton.vue'
 const TaskInfo = () => import('@/components/sides/TaskInfo.vue')
+import PdfProgress from '@/components/previews/PdfProgress.vue'
 import VideoProgress from '@/components/previews/VideoProgress.vue'
 
 let lastIndex = 1
@@ -615,6 +646,8 @@ export default {
     DownloadIcon,
     GlobeIcon,
     LinkIcon,
+    PdfPageNav,
+    PdfProgress,
     PencilPicker,
     PreviewViewer,
     RevisionPreview,
@@ -694,6 +727,8 @@ export default {
       current3DAnimation: null,
       currentFrame: 0,
       currentIndex: 1,
+      currentPage: 1,
+      isChangingPage: false,
       fullScreen: false,
       currentBackground: null,
       currentTime: '00:00:00:00',
@@ -729,6 +764,7 @@ export default {
         ? Object.keys(this.entityPreviewFiles)[0]
         : null,
       textColor: '#ff3860',
+      totalPages: 1,
       videoDuration: 0,
       volume: 50,
       width: 0,
@@ -766,7 +802,7 @@ export default {
     this.configureEvents()
     this.setupFabricCanvas()
     this.reloadAnnotations()
-    if (this.isPicture) this.loadAnnotation()
+    if (this.isPicture || this.isPdf) this.loadAnnotation()
     this.resetPreviewFileMap()
     this.initPreferences()
     if (this.isSound || this.is3DModel || this.isFile) {
@@ -892,6 +928,7 @@ export default {
     marginBottom() {
       let margin = 32 // buttons bar
       if (this.isMovie) margin += 28 // progress bar
+      if (this.isPdf) margin += 32 // page navigation
       if (this.isOrdering) margin += 140 // ordering menu
       return margin
     },
@@ -1209,12 +1246,16 @@ export default {
     },
 
     getCurrentTime() {
+      if (this.isPdf) return this.currentPage
       if (!this.isMovie) return 0
       const time = roundToFrame(this.currentTimeRaw, this.fps)
       return Number(time.toPrecision(4))
     },
 
     getCurrentFrame() {
+      if (this.isPdf) {
+        return this.currentPage
+      }
       if (this.currentFrame) {
         return this.currentFrame + 1 //match offset in player.js
       } else {
@@ -1314,6 +1355,65 @@ export default {
       }
     },
 
+    // PDF page navigation
+
+    onPdfLoaded(data) {
+      this.totalPages = data.totalPages
+      this.currentPage = 1
+      this.$nextTick(() => {
+        this.loadAnnotation()
+      })
+    },
+
+    onPageChanging(pageNumber) {
+      // Called BEFORE the PDF page renders - clear canvas and update currentPage
+      this.isChangingPage = true
+      this.isDrawing = false
+      // First, save any pending annotations with the CURRENT (old) page number
+      this.endAnnotationSaving()
+      // Now clear the canvas (without saving again since we just saved)
+      if (this.fabricCanvas) {
+        this.fabricCanvas.clear()
+        this.fabricCanvas.discardActiveObject()
+        this.fabricCanvas.isDrawingMode = false
+        this.fabricCanvas.renderAll()
+      }
+      // NOW update currentPage so refreshCanvas loads correct annotation during render
+      this.currentPage = pageNumber
+    },
+
+    onPageChanged(pageNumber) {
+      // Called AFTER the PDF page renders - load the new page's annotation
+      // currentPage was already set in onPageChanging, just load annotation now
+      this.isChangingPage = false
+      // Small delay ensures canvas is fully ready after page render
+      setTimeout(() => {
+        this.loadAnnotation()
+      }, 50)
+    },
+
+    async onPreviousPdfPage() {
+      // onPageChanged will handle clearing and loading annotations
+      await this.previewViewer.previousPdfPage()
+    },
+
+    async onNextPdfPage() {
+      // onPageChanged will handle clearing and loading annotations
+      await this.previewViewer.nextPdfPage()
+    },
+
+    async onPdfPageSelected(pageNumber) {
+      // Called when user clicks on PDF timeline to navigate to a specific page
+      if (this.previewViewer && pageNumber !== this.currentPage) {
+        await this.previewViewer.goToPdfPage(pageNumber)
+      } else if (pageNumber === this.currentPage) {
+        // Same page - just reload annotation in case it wasn't displayed
+        this.$nextTick(() => {
+          this.loadAnnotation()
+        })
+      }
+    },
+
     onPlayPauseClicked() {
       this.clearFocus()
       if (!this.isPlaying) {
@@ -1377,6 +1477,8 @@ export default {
       if (!this.fabricCanvas) return
       if (this.isPicture && dimensions.source === 'movie') return
       if (this.isMovie && dimensions.source === 'picture') return
+      if (this.isPdf && dimensions.source !== 'pdf') return
+      if (!this.isPdf && dimensions.source === 'pdf') return
       const { height, left, top, width } = dimensions
       this.canvasWrapper.style.top = top + 'px'
       this.canvasWrapper.style.left = left + 'px'
@@ -1620,10 +1722,14 @@ export default {
 
     refreshCanvas() {
       this.clearCanvas()
+      // Skip loading annotations during page transitions - onPageChanged will handle it
+      if (this.isChangingPage) return
       if (this.annotations.length > 0) {
         if (this.isMovie) {
           this.loadAnnotation()
         } else if (this.isPicture) {
+          this.loadAnnotation()
+        } else if (this.isPdf) {
           this.loadAnnotation()
         }
       }
@@ -1640,6 +1746,11 @@ export default {
         })
       } else if (this.isPicture) {
         return this.annotations.find(annotation => annotation.time === 0)
+      } else if (this.isPdf) {
+        // Use time-based lookup since we store page number as time
+        return this.annotations.find(
+          annotation => Number(annotation.time) === this.currentPage
+        )
       }
     },
 
@@ -1686,15 +1797,20 @@ export default {
 
     saveAnnotations() {
       let currentTime = 0
+      let currentFrame = this.currentFrame
       if (this.isMovie) {
         currentTime = this.currentFrame * this.frameDuration
         currentTime = roundToFrame(currentTime, this.fps)
         currentTime = Number(currentTime.toPrecision(4))
+      } else if (this.isPdf) {
+        // Use page number as time - backend indexes by time, not frame
+        currentTime = this.currentPage
+        currentFrame = this.currentPage
       }
       const annotation = this.getAnnotation(currentTime)
       const annotations = this.getNewAnnotations(
         currentTime,
-        this.currentFrame,
+        currentFrame,
         annotation
       )
 
@@ -1711,6 +1827,9 @@ export default {
       if (!annotation) {
         if (this.isMovie) {
           currentTime = this.currentFrame * this.frameDuration
+        } else if (this.isPdf) {
+          // Use page number as time - matches how we save
+          currentTime = this.currentPage
         }
         annotation = this.getAnnotation(currentTime)
         if (!annotation) {
@@ -1896,10 +2015,18 @@ export default {
           this.deleteSelection()
         } else if (event.keyCode === 37) {
           // arrow left
-          this.goPreviousFrame()
+          if (this.isPdf) {
+            this.onPreviousPdfPage()
+          } else {
+            this.goPreviousFrame()
+          }
         } else if (event.keyCode === 39) {
           // arrow right
-          this.goNextFrame()
+          if (this.isPdf) {
+            this.onNextPdfPage()
+          } else {
+            this.goNextFrame()
+          }
         } else if (event.keyCode === 32) {
           // space
           let styles
@@ -2206,6 +2333,15 @@ export default {
         setTimeout(() => {
           this.previewViewer?.resize()
           this.comparisonViewer?.resize()
+        }, 500)
+      } else if (this.isPdf) {
+        this.pause()
+        this.isDrawing = false
+        // Don't reset currentPage here - managed by onPdfLoaded and page navigation
+        // This matches how videos don't reset currentFrame in the watcher
+        this.refreshCanvas()
+        setTimeout(() => {
+          this.previewViewer?.resize()
         }, 500)
       } else if (this.is3DModel) {
         this.fixCanvasSize({ width: 0, height: 0, left: 0, top: 0 })
@@ -2636,5 +2772,10 @@ export default {
 #resize-annotation-canvas,
 #annotation-snapshot {
   display: none;
+}
+
+.pdf-page-nav-toolbar {
+  display: flex;
+  align-items: center;
 }
 </style>

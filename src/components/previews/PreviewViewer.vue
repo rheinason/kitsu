@@ -88,8 +88,15 @@
     />
 
     <pdf-viewer
+      ref="pdf-viewer"
       :preview="preview"
       :default-height="defaultHeight"
+      :full-screen="isFullScreen"
+      :panzoom="true"
+      @size-changed="onPdfSizeChanged"
+      @page-changing="pageNumber => $emit('page-changing', pageNumber)"
+      @page-changed="pageNumber => $emit('page-changed', pageNumber)"
+      @pdf-loaded="data => $emit('pdf-loaded', data)"
       v-if="isPdf"
     />
 
@@ -216,6 +223,9 @@ export default {
     'duration-changed',
     'frame-update',
     'model-loaded',
+    'page-changing',
+    'page-changed',
+    'pdf-loaded',
     'play-ended',
     'size-changed',
     'video-end',
@@ -243,6 +253,10 @@ export default {
 
     objectViewer() {
       return this.$refs['object-viewer']
+    },
+
+    pdfViewer() {
+      return this.$refs['pdf-viewer']
     },
 
     //  Utils
@@ -408,6 +422,8 @@ export default {
     getNaturalDimensions() {
       if (this.isMovie) {
         return this.videoViewer.getNaturalDimensions()
+      } else if (this.isPdf && this.pdfViewer) {
+        return this.pdfViewer.getNaturalDimensions()
       } else {
         return this.pictureViewer.getNaturalDimensions()
       }
@@ -440,6 +456,47 @@ export default {
     onVideoSizeChanged(dimensions) {
       dimensions.source = 'movie'
       this.$emit('size-changed', dimensions)
+    },
+
+    onPdfSizeChanged(dimensions) {
+      dimensions.source = 'pdf'
+      this.$emit('size-changed', dimensions)
+    },
+
+    // PDF navigation methods
+    goToPdfPage(pageNumber) {
+      if (this.pdfViewer) {
+        return this.pdfViewer.goToPage(pageNumber)
+      }
+      return null
+    },
+
+    nextPdfPage() {
+      if (this.pdfViewer) {
+        return this.pdfViewer.nextPage()
+      }
+      return null
+    },
+
+    previousPdfPage() {
+      if (this.pdfViewer) {
+        return this.pdfViewer.previousPage()
+      }
+      return null
+    },
+
+    getCurrentPdfPage() {
+      if (this.pdfViewer) {
+        return this.pdfViewer.getCurrentPage()
+      }
+      return 1
+    },
+
+    getTotalPdfPages() {
+      if (this.pdfViewer) {
+        return this.pdfViewer.getTotalPages()
+      }
+      return 1
     },
 
     // To use when you don't want to handle back pressure and rounding
@@ -483,6 +540,9 @@ export default {
       if (this.videoViewer) {
         this.videoViewer.resetPanZoom()
       }
+      if (this.pdfViewer) {
+        this.pdfViewer.resetPanZoom()
+      }
     },
 
     pauseZoom() {
@@ -492,6 +552,9 @@ export default {
       if (this.videoViewer) {
         this.videoViewer.pausePanZoom()
       }
+      if (this.pdfViewer) {
+        this.pdfViewer.pausePanZoom()
+      }
     },
 
     resumeZoom() {
@@ -500,6 +563,9 @@ export default {
       }
       if (this.videoViewer) {
         this.videoViewer.resumePanZoom()
+      }
+      if (this.pdfViewer) {
+        this.pdfViewer.resumePanZoom()
       }
     },
 

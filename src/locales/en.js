@@ -1155,7 +1155,9 @@ export default {
       toggle_playing_annotations: 'Show/Hide annotations while playing movies',
       toggle_waveform: 'Show/Hide movie waveform',
       toggle_wireframe: 'Enable/Disable wireframe rendering',
-      unmute: 'Unmute'
+      unmute: 'Unmute',
+      pdf_previous_page: 'Previous page',
+      pdf_next_page: 'Next page'
     }
   },
 
@@ -1895,6 +1897,7 @@ export default {
 
   preview: {
     broken: 'This preview is broken.',
+    page: 'Page',
     processing: 'Video processing in progress...'
   },
 

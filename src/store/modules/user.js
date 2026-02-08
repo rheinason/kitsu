@@ -163,11 +163,11 @@ const getters = {
   timeSpentMap: state => state.timeSpentMap,
   timeSpentTotal: state => state.timeSpentTotal,
 
-  plugins: state => state.plugins,
+  plugins: state => state.plugins || [],
   studioPlugins: state =>
-    state.plugins.filter(plugin => plugin.frontend_studio_enabled),
+    (state.plugins || []).filter(plugin => plugin.frontend_studio_enabled),
   projectPlugins: state =>
-    state.plugins.filter(plugin => plugin.frontend_project_enabled)
+    (state.plugins || []).filter(plugin => plugin.frontend_project_enabled)
 }
 
 const actions = {
